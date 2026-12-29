@@ -1533,7 +1533,6 @@ constexpr std::chrono::seconds kHistoryBound{2};
 AneFfnModel aneFfnModel(metal::MetalBackend &backend, const model::LoadedModel &loaded,
                         const ops::ExecutionPlans &operators, kv::Format format, uint32_t lanes,
                         std::string_view buildId, AneFfnTiming timing, const AneFfnSetting &setting, bool lend) {
-  const uint32_t cpuUnits = setting.cpuUnits;
   double history = setting.history;
   auto layers = std::make_shared<const std::vector<ops::SwiGluProjections>>(model::aneFfnLayers(loaded));
   AneFfnModel model;
@@ -1557,9 +1556,14 @@ AneFfnModel aneFfnModel(metal::MetalBackend &backend, const model::LoadedModel &
   model.unavailable = [] { return ane::unavailable(); };
   model.units = ops::AneFfn::units(*layers);
   model.layers = static_cast<uint32_t>(layers->size());
+  uint32_t cpuUnits = setting.cpuUnits;
   if (cpuUnits && !cpu::MatrixFfn::supported()) {
-    model.unsupported = "this Mac's CPU has no matrix units for its share of the FFN";
-    return model;
+    if (setting.layers.empty()) {
+      model.unsupported = "this Mac's CPU has no matrix units for its share of the FFN";
+      return model;
+    }
+    // Prepared programs keep their 36 units. The GPU computes the remaining channels.
+    cpuUnits = 0;
   }
   if (cpuUnits >= model.units) {
     model.unsupported = "the CPU's share of the FFN leaves the Neural Engine none";

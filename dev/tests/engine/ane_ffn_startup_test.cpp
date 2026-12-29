@@ -1693,6 +1693,17 @@ void testThroughLayers() {
   preparedTwo.steps = 2;
   test::rejects([&] { static_cast<void>(run(preparedTwo, setting)); }, "at least 4 steps",
                 "prepared layers ran on a two-step command");
+  Fake gpuRemainder = fake;
+  gpuRemainder.preparations.clear();
+  gpuRemainder.cpuUnits = 0;
+  limitCompiler(gpuRemainder);
+  const Ran noCpu = run(gpuRemainder, setting);
+  require(noCpu.outcome().kind == Kind::Split &&
+              gpuRemainder.preparations ==
+                  std::vector<Preparation>{{21, 36, AneFfn::kLeastCommandRows, AneFfn::kLeastStagedRows},
+                                           {21, 32, AneFfn::kLeastCommandRows, AneFfn::kLeastStagedRows}} &&
+              !has(noCpu.log, "on the CPU's matrix units"),
+          "prepared layers lost their split without CPU matrix units: " + noCpu.log);
   Fake preparedThree = fake;
   preparedThree.preparations.clear();
   preparedThree.steps = AneFfn::kLayerSteps - 1;

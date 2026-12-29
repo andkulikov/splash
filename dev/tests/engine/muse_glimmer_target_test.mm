@@ -1530,7 +1530,7 @@ int runLayerPrograms(const char *metallib) {
   // what the ones above do.
   const test::TemporaryDirectory directory("muse-glimmer-start-programs");
   const ops::ExecutionPlans operators(backend.capabilities(), model.descriptor.activations());
-  const engine::AneFfnSetting setting{.cpuUnits = shares.cpu, .layers = directory.path(), .layerUnits = kUnits};
+  const engine::AneFfnSetting setting{.cpuUnits = 1, .layers = directory.path(), .layerUnits = kUnits};
   const auto start = [&](const engine::AneFfnSetting &given) {
     engine::AneFfnModel made = engine::aneFfnModel(backend, model, operators, kv::Format::BFloat16,
                                                    model::ExecutionLimits::defaultLanes, "a test", {}, given);
@@ -1542,6 +1542,8 @@ int runLayerPrograms(const char *metallib) {
   const uint64_t plannedWithout = without.plannedBytes(kUnits), heldWithout = without.prepare(shares, least, false).split->allocatedBytes();
   const auto taken = [&](bool all, const std::string &label) {
     const engine::AneFfnModel with = start(setting);
+    require(with.cpuUnits == shares.cpu && with.cpuGate == shares.gate,
+            "prepared layers assigned the CPU work inconsistent with its matrix support");
     const engine::AneFfnPrepared prepared = with.prepare(shares, least, false);
     const uint64_t planned = with.plannedBytes(kUnits) - plannedWithout, held = prepared.split->allocatedBytes() - heldWithout;
     std::printf("  a start with %s: %llu bytes planned, %llu held\n", label.c_str(), static_cast<unsigned long long>(planned),
@@ -1569,7 +1571,8 @@ int runLayerPrograms(const char *metallib) {
     const engine::AneFfnModel none = of(0.0), some = of(0.35);
     const uint32_t queryHeads = std::get<model::MuseGlimmerLayout>(model.descriptor.target).attentionQueryHeads;
     const bool attends = ops::HistoryShare::attends(queryHeads, model.targetKvLayout(format));
-    if (!attends) fail("the CPU attends no pages of a format");
+    if (attends != cpu::HistoryAttention::supported())
+      fail("history attention for the fixture does not match CPU support");
     const uint64_t more = some.plannedBytes(kUnits) - none.plannedBytes(kUnits),
                    each = ops::HistoryShare::plannedBytes(queryHeads, model.targetKvLayout(format));
     if (more != (attends ? each : 0) || (attends && !each))

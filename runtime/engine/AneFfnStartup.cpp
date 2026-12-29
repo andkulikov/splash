@@ -230,8 +230,7 @@ AneFfnStart decide(const AneFfnModel &model, const AneFfnSetting &setting, Reque
     return start;
   };
 
-  // Use one step for the given rows, two at the same share from kTwoStepRows, or from kLeastStagedRows when short
-  // commands get their own share.
+  // Prepared programs use short functions even without separate stage shares. One step covers at most 512 rows.
   if (given) {
     logLine("Setting up the Neural Engine FFN split (splash serve --disable-ane keeps the FFN on the GPU).");
     const auto started = AwakeClock::now();
@@ -246,8 +245,10 @@ AneFfnStart decide(const AneFfnModel &model, const AneFfnSetting &setting, Reque
     const auto rows = [&] {
       const uint32_t least = setting.given->minimumRows;
       if (!twoSteps) return ops::AneFfn::Rows{least, 0};
-      const bool staged = ops::AneFfn::withStages(shares(), model.units, model.end).stages[0].units;
-      return ops::AneFfn::Rows{least, staged ? std::max(ops::AneFfn::kLeastStagedRows, least + 1) : ops::AneFfn::kTwoStepRows};
+      const bool shortFunctions = !setting.layers.empty() ||
+                                  ops::AneFfn::withStages(shares(), model.units, model.end).stages[0].units;
+      return ops::AneFfn::Rows{least, shortFunctions ? std::max(ops::AneFfn::kLeastStagedRows, least + 1)
+                                                    : ops::AneFfn::kTwoStepRows};
     };
     AneFfnPrepared prepared;
     bool refused = false;
